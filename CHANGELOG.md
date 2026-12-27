@@ -2,6 +2,11 @@
 
 Notable, user-readable changes for each Chavanni release, newest first. Each version's section is also used as the GitHub Release notes.
 
+## [Unreleased]
+
+### Fixed
+- **Holdings:** a share's price chart no longer shows a false crash after a split or bonus. Earlier prices are shown per share as shares are today, by [AjanRaj](https://github.com/ajanraj) (#469).
+
 ## [0.7.0] - 2026-12-27
 
 ### Added
