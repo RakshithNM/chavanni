@@ -2152,14 +2152,12 @@ def preview_from_saved_change(
             )
         if draft.action_kind in ("BONUS", "SPLIT", "MERGER", "DEMERGER"):
             # This action's own notes, and any that it brings about for a later merger or demerger.
-            own_notes = share_action_statement_notes(
-                after_ledger, after_rep, action_id=target_action_id, pan=pan
-            )
             notes_before = share_action_statement_notes(before_ledger, before_rep, pan=pan)
+            notes_after = share_action_statement_notes(after_ledger, after_rep, pan=pan)
             warnings.extend(
                 note
-                for note in share_action_statement_notes(after_ledger, after_rep, pan=pan)
-                if note in own_notes or note not in notes_before
+                for key, note in notes_after.items()
+                if key[0] == target_action_id or notes_before.get(key) != note
             )
         if draft.action_kind == "SPLIT" and draft.ratio_num < draft.ratio_den:
             warnings.append(
