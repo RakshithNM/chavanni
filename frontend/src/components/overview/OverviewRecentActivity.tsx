@@ -4,8 +4,9 @@ import { Money } from "../money/Money";
 import { hidesEventUnitsAndPrice, showsEventAmount } from "../../lib/holdingsPanel";
 import type { OverviewNavigate } from "../../lib/overview";
 import { Badge, Button, Card, type Tone } from "../ui";
-import { formatUnits } from "../../lib/units";
+import { formatUnits, unitsText } from "../../lib/units";
 import { eventTypeLabel } from "../../lib/labels";
+import { formatDayMonth } from "../../lib/istDate";
 
 /** The same colours the ledger has always used for event types: buys gain, sells loss, income gold. */
 function eventTypeTone(eventType: string): Tone {
@@ -30,7 +31,44 @@ export const OverviewRecentActivity: React.FC<{
                 Open full ledger →
               </Button>
             </div>
-            <Card className="overflow-x-auto" tabIndex={0}>
+            {/* A phone has no room for six columns: the name and amount, then the rest in one line. */}
+            <div className="md:hidden">
+              <Card className="divide-y divide-rule" data-testid="recent-activity-cards">
+                {data.recent_events.map((ev) => (
+                  <button
+                    key={ev.id}
+                    type="button"
+                    onClick={() => onNavigate("holdings", { instrumentId: ev.instrument_id })}
+                    className="block w-full px-3 py-2.5 text-left text-sm motion-colors hover:bg-surface-hover"
+                  >
+                    <span className="flex items-start justify-between gap-3 font-semibold">
+                      <span className="min-w-0 break-words">{ev.instrument_name}</span>
+                      <span className="shrink-0 tabular-nums">
+                        {showsEventAmount(ev) ? (
+                          <Money value={ev.amount} privacy={privacy} currency={ev.currency} />
+                        ) : (
+                          <span className="text-ink-muted">—</span>
+                        )}
+                      </span>
+                    </span>{" "}
+                    <span className="mt-0.5 flex items-start justify-between gap-3 text-xs text-ink-muted">
+                      <span className="min-w-0 break-words">
+                        {eventTypeLabel(ev.event_type)} · {formatDayMonth(ev.trade_date)} · {ev.account_label}
+                      </span>{" "}
+                      {!hidesEventUnitsAndPrice(ev) && (
+                        <span className="shrink-0 tabular-nums">{unitsText(ev.quantity)}</span>
+                      )}
+                    </span>
+                    {ev.statement_note && (
+                      <span className="mt-0.5 block text-xs text-ink-muted leading-snug">
+                        {ev.statement_note}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </Card>
+            </div>
+            <Card className="hidden md:block overflow-x-auto" tabIndex={0}>
               <table className="cv-ledger-table">
                 <thead>
                   <tr>

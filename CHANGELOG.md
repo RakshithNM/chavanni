@@ -2,6 +2,11 @@
 
 Notable, user-readable changes for each Chavanni release, newest first. Each version's section is also used as the GitHub Release notes.
 
+## [Unreleased]
+
+### Fixed
+- **On phones,** Recent activity no longer cuts off the units and amount, and Reconcile no longer cuts off the units it compares, the difference and **Inspect / fix**. By [Vijay Singh](https://github.com/vijayksingh).
+
 ## [0.7.0] - 2026-12-27
 
 ### Added
