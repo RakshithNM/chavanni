@@ -16,6 +16,8 @@ Lookup rules:
 - On any given date `d`, `manual` wins over `sbi_tt_buy` (DB), which wins over the bundled copy.
   Across dates within the 7-day window, the most recent date wins (so a manual rate on an older
   date does not beat a newer published SBI rate).
+- Tax (`tax_lookup`) carries an earlier rate back only to a day between the first and last that
+  SBI's own rates (synced or bundled) cover. Outside them a missing rate may still exist.
 - "Previous month-end" is a pure Python date helper (`previous_month_end`), not a stored rate type.
 """
 
@@ -27,7 +29,7 @@ import io
 import logging
 import sqlite3
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from functools import lru_cache
@@ -231,6 +233,16 @@ class FxRateStore:
     manual: Mapping[str, Mapping[date, tuple[Decimal, str | None]]]
     sbi: Mapping[str, Mapping[date, tuple[Decimal, str | None]]]
     bundled: Mapping[str, Mapping[date, tuple[Decimal, str | None]]]
+    # The first and last day of SBI's own rates, synced or bundled.
+    _published: Mapping[str, tuple[date, date]] = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        published: dict[str, tuple[date, date]] = {}
+        for base in {*self.sbi, *self.bundled}:
+            days = [*self.sbi.get(base, {}), *self.bundled.get(base, {})]
+            if days:
+                published[base] = (min(days), max(days))
+        object.__setattr__(self, "_published", published)
 
     def latest_date(self, base: str) -> date | None:
         clean_base = base.strip().upper()
@@ -243,12 +255,16 @@ class FxRateStore:
 
     def first_published_date(self, base: str) -> date | None:
         """The first day SBI's own rates cover. Only a manual rate can fill an earlier one."""
-        clean_base = base.strip().upper()
-        dates = [
-            *self.sbi.get(clean_base, {}).keys(),
-            *self.bundled.get(clean_base, {}).keys(),
-        ]
-        return min(dates) if dates else None
+        span = self._published.get(base.strip().upper())
+        return None if span is None else span[0]
+
+    def tax_lookup(self, base: str, target_date: date) -> FxRateLookup | None:
+        """`lookup` for tax figures: an earlier rate needs SBI's rates to cover the day."""
+        found = self.lookup(base, target_date)
+        if found is None or found.as_of == target_date:
+            return found
+        span = self._published.get(found.base)
+        return found if span is not None and span[0] <= target_date <= span[1] else None
 
     def lookup(
         self,

@@ -5,6 +5,8 @@ Prices and rates are made up, so each expected figure can be checked by hand fro
 
 from __future__ import annotations
 
+import io
+import zipfile
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from itertools import count
@@ -587,7 +589,11 @@ def test_an_older_rate_waits_for_a_later_one_before_it_stands_in(book: AssetBook
     book.rate("2027-12-29", "96")
     waiting = _only(book.assets("2027-28", date(2028, 1, 1)))
     assert (waiting.closing.state, waiting.closing.amount) == ("missing", None)
+    # A rate typed for a later day doesn't show what SBI published for 31 December.
     book.rate("2028-01-03", "97")
+    typed = _only(book.assets("2027-28", date(2028, 1, 4)))
+    assert (typed.closing.state, typed.closing.amount) == ("missing", None)
+    book.rate("2028-01-03", "97", source="sbi_tt_buy")
     settled = _only(book.assets("2027-28", date(2028, 1, 4)))
     assert (settled.closing.rate, settled.closing.rate_date) == (D("96"), date(2027, 12, 29))
 
@@ -927,7 +933,11 @@ def test_foreign_tax_is_grouped_by_country_and_by_whether_it_is_known(book: Asse
         book, inst, "2025-06-13", "40", foreign_tax_withheld="10",
         dividend_tax_country="United States", dividend_tax_date="2026-04-02",
     )
-    _paid(book, inst, "2025-06-14", "10", foreign_tax_withheld="0", dividend_tax_country="US")
+    # Nothing withheld is nil in rupees, though SBI's rates don't reach this day.
+    _paid(
+        book, inst, "2025-06-14", "10", foreign_tax_withheld="0", dividend_tax_country="US",
+        dividend_tax_date="2019-07-10",
+    )
     _paid(book, inst, "2025-06-15", "20")
     sheet = book.tax(FY)
     assert sheet is not None
@@ -940,6 +950,75 @@ def test_foreign_tax_is_grouped_by_country_and_by_whether_it_is_known(book: Asse
     assert (sheet.form, sheet.tax_total, sheet.accountant) == ("Form 67", None, None)
     following = book.tax("2026-27")
     assert following is None or following.rows == ()
+
+
+def test_the_foreign_tax_worksheet_names_each_day_a_rate_is_missing_for(book: AssetBook) -> None:
+    inst = book.share()
+    book.resident(fy="2026-27")
+    # The bundled rates stop before 31 December, so January payments have no rate.
+    _paid(
+        book, inst, "2027-01-05", "100", foreign_tax_withheld="25", dividend_tax_date="2026-12-10"
+    )
+    _paid(
+        book, inst, "2027-01-06", "40", foreign_tax_withheld="10", dividend_tax_date="2026-12-11"
+    )
+    first = "Example Inc: Enter the USD exchange rate for 2026-12-31 in Settings."
+    second = "Example Inc: Enter the USD exchange rate for 2027-01-31 in Settings."
+
+    def worksheet() -> tuple[ForeignTaxWorksheet, list[str], list[str], dict[str, list[str]]]:
+        ledger = book.ledger(date(2027, 2, 15))
+        income = compute_income(ledger, "2026-27", pan=PAN_A)
+        sheet = foreign_tax_worksheet(income)
+        assert sheet is not None
+        payload = foreign_worksheets_payload("2026-27", None, sheet)["tax"]
+        assert isinstance(payload, dict)
+        pack = build_tax_pack(
+            ledger=ledger, gains=realized_gains(ledger, "2026-27", PAN_A), income=income
+        )
+        with zipfile.ZipFile(io.BytesIO(pack.zip_bytes)) as zf:
+            lines = zf.read("foreign_tax.csv").decode().splitlines()
+        asked: dict[str, list[str]] = {}
+        for item in pack.missing:
+            if item.status == "needs_fx_rate":
+                asked.setdefault(item.instrument_name, []).append(item.what_to_enter)
+        return (
+            sheet,
+            [n for n in payload["notes"] if "Enter the" in n],
+            [line.removeprefix("# ") for line in lines if "Enter the" in line],
+            asked,
+        )
+
+    # Only the income is unknown: the tax in rupees and the accountant answer stand.
+    sheet, shared, filed, _asked = worksheet()
+    assert shared == filed == [first]
+    [row] = sheet.rows
+    assert (row.income, sheet.left_out, sheet.accountant) == (None, (), "not_reached")
+    assert sheet.tax_total == row.tax and row.tax is not None and row.tax > 0
+
+    # Tax taken on the same day adds no line; a payment needing another day does.
+    _paid(
+        book, inst, "2026-06-12", "10", foreign_tax_withheld="1", dividend_tax_date="2027-01-07"
+    )
+    _paid(
+        book, inst, "2027-02-05", "20", foreign_tax_withheld="2", dividend_tax_date="2027-01-07"
+    )
+    sheet, shared, filed, asked = worksheet()
+    assert shared == filed == [first, second]
+    assert (sheet.left_out, sheet.tax_total, sheet.accountant) == ((), None, "unknown")
+    # The pack's list names both days when the income and its tax wait for different ones.
+    assert (
+        "Enter the USD exchange rate for 2026-12-31 and 2027-01-31 in Settings."
+        in asked["Example Inc"]
+    )
+
+    # Settings takes USD rates only, so no other currency is asked for there.
+    euro = book.share("Euro SA", currency="EUR")
+    book.add(euro, "DIVIDEND", "2027-02-05", "0", "0", amount="5", currency="EUR")
+    sheet, _shared, _filed, asked = worksheet()
+    [note] = [n for n in sheet.notes if n.startswith("Euro SA")]
+    [wanted] = asked["Euro SA"]
+    for text in (note, wanted):
+        assert "only USD rates are supported" in text and "Settings" not in text
 
 
 @pytest.mark.parametrize(
@@ -1012,6 +1091,30 @@ def test_pack_has_both_worksheets_with_the_rates_used(book: AssetBook) -> None:
     rules = {r["Rule ID"] for r in _csv_rows(pack, RULES_CSV)}
     assert {"schedule_fa_rates", "schedule_fa_income_rate", "schedule_fa_highest_value"} <= rules
     assert "2025-01-01 to 2025-12-31" in _summary(pack)
+
+
+def test_a_payment_day_without_a_rate_is_named_and_leaves_the_pack_complete(
+    book: AssetBook,
+) -> None:
+    inst = book.share()
+    book.resident(fy="2020-21")
+    book.prices(inst, "100", start="2019-12-31", end="2020-12-31", d0603="120")
+    book.add(inst, "BUY", "2020-02-14", "10", "80")
+    # SBI published no rate from 13 May to 1 June 2020, too long to carry one to the 25th.
+    _paid(book, inst, "2020-05-25", "10", foreign_tax_withheld="0")
+
+    sheet = book.assets("2020-21")
+    row = _only(sheet)
+    assert row.dividends.amount is not None and sheet.missing == ()
+    assert [p.own_day_amount for p in row.dividend_payments] == [None]
+    [note] = [n for n in sheet.notes if "2020-05-25" in n]
+    assert note.startswith("Example Inc: ")
+    payload = foreign_worksheets_payload("2020-21", sheet, None)["assets"]
+    assert isinstance(payload, dict) and note in payload["notes"]
+    pack = book.assets_pack("2020-21")
+    assert pack.complete and pack.missing == ()
+    with zipfile.ZipFile(io.BytesIO(pack.zip_bytes)) as zf:
+        assert f"# {note}" in zf.read("schedule_fa.csv").decode()
 
 
 def test_pack_leaves_a_missing_figure_unknown_and_is_incomplete(book: AssetBook) -> None:

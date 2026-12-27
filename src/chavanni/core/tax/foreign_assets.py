@@ -60,6 +60,7 @@ from chavanni.core.tax.foreign import (
     is_foreign_company_share,
     is_foreign_currency,
     payment_correction_request,
+    rate_request,
 )
 from chavanni.core.tax.rules import uses_2025_act
 from chavanni.core.us_market_days import last_us_trading_day
@@ -320,7 +321,8 @@ class _Builder:
         self.closes: dict[tuple[int, date], tuple[Decimal, date] | None] = {}
         self.missing_prices: dict[int, set[date]] = defaultdict(set)
         self.missing_rates: dict[tuple[int, date], set[str]] = defaultdict(set)
-        self.newest_rate: dict[str, date | None] = {}
+        # Payments with no rate for their own day, which only the optional comparison needs.
+        self.own_day_missing: set[tuple[str, str, date]] = set()
         # Shares with a payment whose amount can't be used, so no total of theirs is right.
         self.unusable_payments: set[int] = set()
         self.change_days = self._change_days()
@@ -467,16 +469,7 @@ class _Builder:
 
     def _rate(self, currency: str, day: date) -> FxRateLookup | None:
         store = self.ledger.fx_store
-        if store is None:
-            return None
-        found = store.lookup(currency, day)
-        if found is None or found.as_of == day:
-            return found
-        if currency not in self.newest_rate:
-            self.newest_rate[currency] = store.latest_date(currency)
-        newest = self.newest_rate[currency]
-        # An older rate stands in for a day without one only once a later rate shows it had none.
-        return found if newest is not None and newest >= day else None
+        return None if store is None else store.tax_lookup(currency, day)
 
     def _figure(
         self, instrument_id: int, column: str, native: Decimal, on: date, price_date: date | None
@@ -721,6 +714,9 @@ class _Builder:
         currency = normalize_currency(event.raw_currency)
         native = to_paisa(native)
         own = self._rate(currency, event.trade_date)
+        if own is None:
+            name = self._inst(event.instrument_id).name
+            self.own_day_missing.add((name, currency, event.trade_date))
         closing = self._rate(currency, self.end) if self.year_over else None
         natives = split_paise(native, weights)
         owns = split_paise(native * own.rate, weights) if own else [None] * len(weights)
@@ -815,7 +811,7 @@ class _Builder:
             proceeds_total=self._payments_total(PROCEEDS, by_event),
             missing=tuple(self.missing.values()),
             price_instrument_ids=price_ids,
-            notes=(*FOREIGN_ASSETS_NOTES, *self._vests_note()),
+            notes=(*FOREIGN_ASSETS_NOTES, *self._vests_note(), *self._own_day_notes()),
         )
 
     def _vests_note(self) -> tuple[str, ...]:
@@ -828,6 +824,13 @@ class _Builder:
             and (inst := self._inst(ev.instrument_id))
         }
         return (check_vests_note(symbols),) if symbols else ()
+
+    def _own_day_notes(self) -> tuple[str, ...]:
+        return tuple(
+            f"{name}: the optional figure at the payment day's own rate is unknown. "
+            f"{rate_request(currency, day)}"
+            for name, currency, day in sorted(self.own_day_missing)
+        )
 
     def _row_order(self, key: _LotKey) -> tuple[object, ...]:
         return (self._inst(key[0]).name.casefold(), key[0], key[3], key[1] or 0, key[2] or 0)
@@ -1143,6 +1146,8 @@ def foreign_tax_worksheet(income: IncomeReport) -> ForeignTaxWorksheet | None:
     form = "Form 44" if uses_2025_act(income.fy) else "Form 67"
     groups: dict[tuple[str, str, str], list[tuple[str | None, Decimal, Decimal | None, Decimal | None, Decimal | None]]] = defaultdict(list)
     left_out: list[str] = []
+    # Once for each share, currency and day, however many payments wait for that rate.
+    missing_rates: set[tuple[str, str, date]] = set()
     # A payment to correct belongs with an unknown one of the same share's others.
     to_correct = {ev.instrument_id for ev in income.events if ev.amount_request is not None}
     unsure: set[tuple[str, str, str]] = set()
@@ -1162,6 +1167,9 @@ def foreign_tax_worksheet(income: IncomeReport) -> ForeignTaxWorksheet | None:
             )
             continue
         assert ev.native_amount is not None
+        for day in (ev.foreign.gross_missing_for, ev.foreign.foreign_tax_missing_for):
+            if day is not None:
+                missing_rates.add((ev.instrument_name, ev.currency, day))
         withheld = ev.foreign_tax_withheld
         status = "not_recorded" if withheld is None else "taxed" if withheld > ZERO else "none"
         country = _country(ev.dividend_tax_country)
@@ -1215,6 +1223,13 @@ def foreign_tax_worksheet(income: IncomeReport) -> ForeignTaxWorksheet | None:
         tax_total=known if complete else None,
         accountant=accountant,
         left_out=tuple(left_out),
+        notes=(
+            *FOREIGN_TAX_NOTES,
+            *(
+                f"{name}: {rate_request(currency, day)}"
+                for name, currency, day in sorted(missing_rates)
+            ),
+        ),
     )
 
 
@@ -1319,7 +1334,7 @@ def _assets_payload(sheet: ForeignAssetsWorksheet) -> dict[str, object]:
         ],
         "can_fetch_prices": bool(sheet.price_instrument_ids),
         "disclaimer": sheet.disclaimer,
-        "notes": list(sheet.notes),
+        "notes": [mask_pans_in_text(item) for item in sheet.notes],
     }
 
 
@@ -1345,7 +1360,7 @@ def _tax_payload(sheet: ForeignTaxWorksheet) -> dict[str, object]:
         "accountant_note": ACCOUNTANT_NOTES[sheet.accountant] if sheet.accountant else None,
         "left_out": [mask_pans_in_text(item) for item in sheet.left_out],
         "disclaimer": sheet.disclaimer,
-        "notes": list(sheet.notes),
+        "notes": [mask_pans_in_text(item) for item in sheet.notes],
     }
 
 
