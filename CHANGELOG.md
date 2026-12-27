@@ -11,7 +11,7 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 
 ### Fixed
 - **Look-through:** ETFs imported before the first **Sync feeds** are now matched by their AMFI name instead of showing **No portfolio disclosure**. Takes effect at the next sync. Reported by [Prateek Sharma](https://github.com/pratts) (#492).
-- **US shares:** when the split ratio you recorded differs from Yahoo Finance's on the same day or a few days apart, Holdings shows both ratios so you can check the existing split (#463).
+- **US shares:** when the split ratio you recorded differs from Yahoo Finance's on the same day or a few days apart, Holdings shows both ratios so you can check the existing split, by [Steven](https://github.com/zhishuo0406-coder) (#496).
 - **Column matching by keyboard:** a key typed as soon as a dropdown gets focus is no longer ignored when matching a file's columns. These dropdowns now open as your browser's own list (#466).
 - **Damaged UTF-8 files:** a CSV marked as UTF-8 that has a damaged character is now refused, naming the line, instead of being read with other names garbled (#454).
 - **NPS withdrawal fees:** `/api/gains` and the tax pack's `sales_left_out.csv` now show the fee you recorded instead of 0.00, or say it's unknown when none is recorded (#460).
