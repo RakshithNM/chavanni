@@ -924,6 +924,7 @@ def overview_response(data, ledger: Ledger, *, replay=None) -> OverviewResponse:
                 cost_unknown_count=r.cost_unknown_count,
                 cost_unknown_value=r.cost_unknown_value,
                 unpriced_count=r.unpriced_count,
+                rate_missing_count=r.rate_missing_count,
                 quality=_quality_dto(r.quality),
             )
             for r in data.allocation_rows
@@ -961,6 +962,7 @@ def overview_response(data, ledger: Ledger, *, replay=None) -> OverviewResponse:
         ],
         market_cap_eligible_count=data.market_cap_eligible_count,
         market_cap_unpriced_count=data.market_cap_unpriced_count,
+        market_cap_rate_missing_count=data.market_cap_rate_missing_count,
         sector_mix=[
             BreakdownSliceDto(label=s.label, value=s.value, pct=s.pct)
             for s in data.sector_mix
@@ -984,6 +986,7 @@ def overview_response(data, ledger: Ledger, *, replay=None) -> OverviewResponse:
         cost_unknown_value=data.cost_unknown_value,
         fd_snapshot_value=data.fd_snapshot_value,
         unpriced_count=data.unpriced_count,
+        rate_missing_count=data.rate_missing_count,
         xirr_excluded_count=data.xirr_excluded_count,
         pending_bonus_note=data.pending_bonus_note,
         twr_excluded_count=data.twr_excluded_count,

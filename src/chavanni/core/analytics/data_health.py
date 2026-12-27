@@ -180,10 +180,8 @@ _DISPOSAL_REASONS = frozenset(
     {UNMATCHED_DISPOSAL, SALE_PRICE_UNKNOWN, DISPOSAL_VALUE_UNKNOWN}
 )
 _VEST_REQUESTS_SHOWN = 5
-_VESTS_TO_FIX = (
-    "Schwab stock-award sales or dividends don't match the vests recorded. Add or correct the vests "
-    "in Holdings."
-)
+# No instruction: each item's requests say what to do.
+_VESTS_TO_FIX = "Schwab stock-award sales or dividends don't match the vests recorded."
 _BACKUP_CACHE_LOCK = threading.Lock()
 _BACKUP_CHECK_CACHE: dict[tuple[str, int, int], bool] = {}
 
@@ -1775,6 +1773,7 @@ def build_data_health(
             {
                 "code": reason.code,
                 "detail": None,
+                "complete_detail": False,
                 "link_path": None,
                 "link_label": None,
                 "subject": subject,
@@ -1794,6 +1793,7 @@ def build_data_health(
             data["link_label"] = reason.link_label
         if not data["detail"] and reason.detail:
             data["detail"] = reason.detail
+            data["complete_detail"] = reason.complete
         elif (
             reason.code == RESIDENCY_NOT_KNOWN
             and reason.detail
@@ -2100,6 +2100,13 @@ def build_data_health(
                 )
 
         asked_vests = vest_requests(ledger, rep, pan)
+        # Codes where some item has its own whole message, so their shared heading gives none.
+        own_messages = {
+            str(b["code"])
+            for b in reason_buckets.values()
+            if b["detail"]
+            and (b["complete_detail"] or reason_spec(str(b["code"])).detail_complete)
+        }
 
         for bucket_data in reason_buckets.values():
             code = str(bucket_data["code"])
@@ -2119,6 +2126,13 @@ def build_data_health(
             category = str(bucket_data["category"])
             explanation = spec.explanation
             bucket_detail = bucket_data["detail"]
+            if spec.statement and code in own_messages:
+                # The page groups by explanation, so the heading only states the problem and each
+                # item's detail carries its instruction: its own, or the general one.
+                explanation = spec.statement
+                whole = bucket_detail and (spec.detail_complete or bucket_data["complete_detail"])
+                if not whole:
+                    bucket_detail = f"{spec.explanation} {bucket_detail or ''}".rstrip()
             if code == DEMAT_LINK_UNVERIFIED and bucket_data["sales"]:
                 sale_events = {ev.id: ev for ev in ledger.events}
                 dates = sorted(
@@ -2164,12 +2178,6 @@ def build_data_health(
                         f"{bucket_detail.replace(f' {WHERE_SCHWAB_VESTS_ARE}', '')} "
                         f"{WHERE_SCHWAB_VESTS_ARE}"
                     )
-            if (
-                code == SALE_PRICE_UNKNOWN
-                and bucket_detail
-                and "fraction" in str(bucket_detail).lower()
-            ):
-                explanation = str(bucket_detail)
             items.append(
                 _item(
                     key=f"{category}:{code}:{person_part}:{inst_id}",
@@ -2519,6 +2527,9 @@ def build_data_health(
         "priced_holdings_count": len(priced_holdings),
         "complete_holdings_count": complete_holdings_count,
         "unpriced_count": len(holdings) - len(priced_holdings),
+        "rate_missing_count": sum(
+            h.market_value is None and h.fx_missing_date is not None for h in holdings
+        ),
         "priced_value": _s(priced_value) if priced_holdings else None,
         "complete_value": _s(complete_value) if priced_holdings else None,
         "complete_pct": complete_pct,
