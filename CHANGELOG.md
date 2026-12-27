@@ -2,7 +2,7 @@
 
 Notable, user-readable changes for each Chavanni release, newest first. Each version's section is also used as the GitHub Release notes.
 
-## [Unreleased]
+## [0.7.0] - 2026-12-27
 
 ### Added
 - **Indian tax on foreign shares:** once you say on **Tax** that a person was resident and ordinarily resident for the year, foreign company share sales, RSU and ESPP sales, and foreign dividends count in their gains, income and tax pack, using SBI month-end rates, with the other common method shown beside each sale and foreign tax shown in rupees. Everything foreign is marked "Not verified"; foreign ETFs and funds and sales before 23 July 2024 stay "work this out by hand".
@@ -52,7 +52,7 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 - **Linux:** the sign-in page opens in your default web browser, not in the app set for `.html` files, by [jains99](https://github.com/jains99) (#352).
 - **On phones,** Summary, Asset allocation and Look-through no longer cut off the figures you opened them for, a list's search box fills the width, and a row of tabs fades at the edge that has more. By [Vijay Singh](https://github.com/vijayksingh) (#398).
 
-Other contributors: [AjanRaj](https://github.com/ajanraj) (#388, #415), [Tejesh](https://github.com/tejavision) (#400)
+Other contributors: [AjanRaj](https://github.com/ajanraj) (#388, #415), [Tejesh](https://github.com/tejavision) (#400), [Himanshu Garg](https://github.com/himanshugarg574) (#351)
 
 ## [0.6.0] - 2026-12-25
 
