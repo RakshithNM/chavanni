@@ -18,6 +18,7 @@ Supported files:
 - **NSDL / CDSL demat CAS PDFs**
 - **Zerodha Console Tradebook CSV/XLSX**
 - **Groww Stocks Order History**, **Kotak Neo Transaction Statement**, **Kuvera Mutual Fund Trades** and **Upstox Equity Tradebook** CSV
+- **INDmoney US Stocks Transaction Report** XLSX
 - **Charles Schwab** brokerage history and Equity Awards transactions CSV ([what they add](#charles-schwab-files))
 - **E\*TRADE** At Work Benefit History, Gains & Losses and Cash Transactions XLSX ([what they add](#etrade-files))
 - **CDSL Easi DPC9 and UDiFF CSV**
