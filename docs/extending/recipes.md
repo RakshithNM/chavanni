@@ -4,7 +4,7 @@ A broker recipe maps an exact broker CSV or Excel export to Chavanni's import fi
 
 Five recipes ship bundled (disabled or enabled from **Settings → Extensions → Broker Recipes**):
 
-- [INDmoney — US Stocks Trades Report](../../src/chavanni/core/ingest/recipes/bundled/indmoney_us_trades.toml)
+- [INDmoney — US Stocks Transaction Report](../../src/chavanni/core/ingest/recipes/bundled/indmoney_us_trades.toml)
 - [Groww — Stocks Order History](../../src/chavanni/core/ingest/recipes/bundled/groww_stocks_order_history.toml)
 - [Kotak Neo — Transaction Statement](../../src/chavanni/core/ingest/recipes/bundled/kotak_neo_transaction_statement.toml)
 - [Kuvera — Mutual Fund Trades](../../src/chavanni/core/ingest/recipes/bundled/kuvera_mf_trades.toml)

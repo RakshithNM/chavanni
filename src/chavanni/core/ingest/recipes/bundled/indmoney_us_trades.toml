@@ -1,15 +1,15 @@
 schema_version = 1
 id = "indmoney_us_trades"
-name = "INDmoney — US Stocks Trades Report"
+name = "INDmoney — US Stocks Transaction Report"
 broker = "INDmoney"
-report_name = "Trades Report"
+report_name = "Transaction Report"
 status = "confirmed"
 file_kind = "xlsx"
 sheet = "Trades Report"
 kind = "shares_etf"
 currency = "USD"
 default_account = "INDmoney"
-download_hint = "INDmoney -> US Stocks -> Reports -> Trades Report (Excel)"
+download_hint = "INDmoney -> Settings -> Tax and other reports -> Download Report -> Other reports -> US Stocks -> Transaction Report"
 columns = [
   "Trade Date",
   "Ticker",
