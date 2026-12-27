@@ -120,9 +120,26 @@ _CUT_MARK = " (text cut)"
 
 # Decimals read from a file in a foreign currency. The ledger keeps them as written.
 FOREIGN_DECIMAL_PLACES = 40
-_DOLLAR_HEADING = re.compile(r"\$|usd|dollar", re.IGNORECASE)
-# A heading that also names rupees, such as "Amount (INR, USD x rate)", is in rupees.
-_RUPEE_HEADING = re.compile(r"₹|inr|rupee|(?<![a-z])rs(?![a-z])", re.IGNORECASE)
+_CURRENCY_NAME = (
+    r"(?:(?P<usd>\$|usd|dollar)|(?P<inr>₹|inr|rupee|(?<![a-z])rs(?![a-z])))"
+)
+_HEADING_CURRENCY = re.compile(_CURRENCY_NAME, re.IGNORECASE)
+_HEADING_TARGET = re.compile(
+    rf"(?<![a-z])(?:in|to|into)[\s_]+(?:us[\s_]*)?{_CURRENCY_NAME}", re.IGNORECASE
+)
+
+
+def _heading_currency(heading: str) -> str | None:
+    """The currency a money heading says its amounts are in, or None when it names none.
+
+    A heading can name two, such as "Amount (INR, USD x rate)" or "USD amount in INR". The last
+    one after "in" or "to" is what the amounts ended up in; otherwise the first one named is.
+    """
+    targets = list(_HEADING_TARGET.finditer(heading))
+    found = targets[-1] if targets else _HEADING_CURRENCY.search(heading)
+    if found is None:
+        return None
+    return "USD" if found["usd"] else "INR"
 
 
 def _cut_cell(text: str) -> str:
@@ -343,26 +360,20 @@ def _evaluate(
         )
     if foreign and requested_kind == "mutual_fund":
         errors.add(f"Mutual funds can't be read in {currency}.")
-    if not foreign:
-        for money_col in (price_col, amount_col, *fee_cols):
-            if (
-                money_col is not None
-                and _DOLLAR_HEADING.search(columns[money_col])
-                and not _RUPEE_HEADING.search(columns[money_col])
-            ):
-                errors.add(
-                    f"Column {_quoted(columns[money_col])} is in dollars, but matching columns "
-                    'reads rupees. Use a broker recipe with currency = "USD".'
-                )
-                break
-    else:
-        for money_col in (price_col, amount_col, *fee_cols):
-            if money_col is not None and _RUPEE_HEADING.search(columns[money_col]):
-                errors.add(
-                    f"Column {_quoted(columns[money_col])} is in rupees, but this file is read "
-                    f"in {currency}."
-                )
-                break
+    for money_col in (price_col, amount_col, *fee_cols, stt_col):
+        if money_col is None or _heading_currency(columns[money_col]) in (None, currency):
+            continue
+        if foreign:
+            errors.add(
+                f"Column {_quoted(columns[money_col])} is in rupees, but this file is read "
+                f"in {currency}."
+            )
+        else:
+            errors.add(
+                f"Column {_quoted(columns[money_col])} is in dollars, but matching columns "
+                'reads rupees. Use a broker recipe with currency = "USD".'
+            )
+        break
     # A foreign broker prints float noise and fractions of a share past the rupee limit.
     places = FOREIGN_DECIMAL_PLACES if foreign else MAX_DECIMAL_PLACES
 

@@ -279,6 +279,11 @@ def test_a_trade_already_entered_as_an_etf_is_not_added_again(tmp_path: Path) ->
         ("Amount (INR, USD x rate)", False),
         ("Amount ₹ (converted from $)", False),
         ("Amount in Rs. @ USD rate", False),
+        ("USD amount in INR", False),
+        ("amount_usd_to_inr", False),
+        ("Price (USD converted from INR)", True),
+        ("Price (USD/INR)", True),
+        ("INR price converted to US dollars", True),
     ],
 )
 def test_only_dollar_money_columns_are_refused(heading: str, in_dollars: bool) -> None:
@@ -297,6 +302,21 @@ def test_only_dollar_money_columns_are_refused(heading: str, in_dollars: bool) -
     except MappingQuestionsError as exc:
         errors = exc.errors
     assert any("is in dollars" in message for message in errors) is in_dollars
+
+
+def test_dollar_stt_is_never_read_as_rupees() -> None:
+    raw = b"Date,Ticker,Side,Quantity,Price,STT (USD)\n2026-05-04,ZZTA,Buy,1,10,1\n"
+    mapping = {
+        "fields": ["date", "ticker", "type", "quantity", "price", "stt"],
+        "kind": "shares_etf",
+        "account_name": "A",
+        "type_source": "column",
+        "words": {"Buy": "buy"},
+        "instruments": {"ticker:zzta": {"ticker": "ZZTA", "different": True}},
+    }
+    with pytest.raises(MappingQuestionsError) as refused:
+        parse_mapped(None, raw, "a.csv", mapping)
+    assert any("STT (USD)" in message and "is in dollars" in message for message in refused.value.errors)
 
 
 def test_a_dollar_recipe_for_another_sheet_leaves_a_saved_mapping_alone(

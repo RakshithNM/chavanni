@@ -54,7 +54,7 @@ Cancelled = "leave_out"
 
 ### Files in US dollars
 
-Add `currency = "USD"` when the file's amounts are in dollars. Without it, amounts are read as rupees. Such a recipe needs `kind = "shares_etf"` and a `ticker` column, and can't map `isin` or `stt`. Each ticker is saved as a US share, so no instrument questions are asked. Amounts and fees are rounded to cents; quantities are kept as the broker printed them. Stock splits aren't in trade files: record them yourself. Matching columns by hand reads rupees only, so it refuses a money column whose heading says `$` or `USD`.
+Add `currency = "USD"` when the file's amounts are in dollars. Without it, amounts are read as rupees. Such a recipe needs `kind = "shares_etf"` and a `ticker` column, and can't map `isin` or `stt`. Each ticker is saved as a US share, so no instrument questions are asked. Amounts and fees are rounded to cents; quantities are kept as the broker printed them. Stock splits aren't in trade files: record them yourself. Matching columns by hand reads rupees only, so it refuses a money column, including STT, whose heading says the amounts are in `$` or `USD`.
 
 ### Fields
 
