@@ -2,8 +2,9 @@
 
 A broker recipe maps an exact broker CSV or Excel export to Chavanni's import fields. It is data only — no Python, no WASM, no network. Load a recipe and matching files import directly in **Inbox → Import**.
 
-Four recipes ship bundled (disabled or enabled from **Settings → Extensions → Broker Recipes**):
+Five recipes ship bundled (disabled or enabled from **Settings → Extensions → Broker Recipes**):
 
+- [INDmoney — US Stocks Transaction Report](../../src/chavanni/core/ingest/recipes/bundled/indmoney_us_trades.toml)
 - [Groww — Stocks Order History](../../src/chavanni/core/ingest/recipes/bundled/groww_stocks_order_history.toml)
 - [Kotak Neo — Transaction Statement](../../src/chavanni/core/ingest/recipes/bundled/kotak_neo_transaction_statement.toml)
 - [Kuvera — Mutual Fund Trades](../../src/chavanni/core/ingest/recipes/bundled/kuvera_mf_trades.toml)
@@ -50,6 +51,10 @@ For Excel exports add `sheet = "Sheet1"` (not allowed for CSV). Use `[status_wor
 Executed = "use"
 Cancelled = "leave_out"
 ```
+
+### Files in US dollars
+
+Add `currency = "USD"` when the file's amounts are in dollars. Without it, amounts are read as rupees. Such a recipe needs `kind = "shares_etf"` and a `ticker` column, and can't map `isin` or `stt`. Each ticker is saved as a US share, so no instrument questions are asked. Amounts and fees are rounded to cents; quantities are kept as the broker printed them. Stock splits aren't in trade files: record them yourself. Matching columns by hand reads rupees only, so it refuses a money column whose heading says `$` or `USD`.
 
 ### Fields
 

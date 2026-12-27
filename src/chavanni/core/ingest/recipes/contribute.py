@@ -376,6 +376,10 @@ def extract_safe_contribution_spec(
     raw_bytes: bytes | None = None,
 ) -> SafeContributionSpec:
     """Validate and extract a zero-leak SafeContributionSpec from a committed mapping."""
+    if str(stored_mapping.get("currency") or "INR").strip().upper() != "INR":
+        raise ContributionUnsafeError(
+            "A recipe can't be made yet from a file in a currency other than rupees."
+        )
     internal_kind = str(stored_mapping.get("file_kind") or "csv").strip().lower()
     file_kind: Literal["csv", "xlsx"] = "xlsx" if internal_kind in ("excel", "xlsx") else "csv"
 

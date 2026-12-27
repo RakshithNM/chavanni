@@ -462,7 +462,7 @@ def _valid_comma_grouping(text: str) -> bool:
     return bool(_GROUPING_WESTERN.fullmatch(text) or _GROUPING_INDIAN.fullmatch(text))
 
 
-def parse_mapped_number(raw: object) -> Decimal:
+def parse_mapped_number(raw: object, max_places: int = MAX_DECIMAL_PLACES) -> Decimal:
     """Parse one cell's number: Indian/western grouping, ₹, brackets or minus; refuse ambiguity."""
     text = str(raw if raw is not None else "").strip()
     text = text.replace("\u00a0", " ").replace("\u2212", "-")
@@ -496,7 +496,7 @@ def parse_mapped_number(raw: object) -> Decimal:
             raise InvalidNumber("not a number")
         if value != 0 and (
             value.adjusted() + 1 > MAX_INTEGER_DIGITS
-            or value.as_tuple().exponent < -MAX_DECIMAL_PLACES
+            or value.as_tuple().exponent < -max_places
         ):
             raise InvalidNumber("is out of range")
         if negative and value != 0:
@@ -545,7 +545,7 @@ def parse_mapped_number(raw: object) -> Decimal:
         raise InvalidNumber("not a number")
     if value != 0 and (
         value.adjusted() + 1 > MAX_INTEGER_DIGITS
-        or value.as_tuple().exponent < -MAX_DECIMAL_PLACES
+        or value.as_tuple().exponent < -max_places
     ):
         raise InvalidNumber("is out of range")
     if negative and value != 0:
@@ -675,9 +675,9 @@ def _classify_date_text(text: str) -> _DateCell:
     return _DateCell(text, "invalid", error="isn't a date we can read")
 
 @lru_cache(maxsize=8192)
-def _cached_number(raw: str) -> tuple[Decimal | None, str | None]:
+def _cached_number(raw: str, max_places: int) -> tuple[Decimal | None, str | None]:
     try:
-        return parse_mapped_number(raw), None
+        return parse_mapped_number(raw, max_places), None
     except AmbiguousNumber:
         return None, "ambiguous"
     except InvalidNumber:
@@ -685,13 +685,15 @@ def _cached_number(raw: str) -> tuple[Decimal | None, str | None]:
 
 
 def _number_lookup(
-    raw: object, cache: dict[str, tuple[Decimal | None, str | None]]
+    raw: object,
+    cache: dict[str, tuple[Decimal | None, str | None]],
+    max_places: int = MAX_DECIMAL_PLACES,
 ) -> tuple[Decimal | None, str | None]:
     key = str(raw)
     found = cache.get(key)
     if found is not None:
         return found
-    found = _cached_number(key)
+    found = _cached_number(key, max_places)
     cache[key] = found
     return found
 
@@ -1003,6 +1005,7 @@ def _merge_mapping(
             "instruments",
             "amount_basis",
             "charges_are_credits",
+            "currency",
         ):
             if key in saved:
                 value = saved.get(key)
@@ -1031,6 +1034,7 @@ def _merge_mapping(
             "instruments",
             "amount_basis",
             "charges_are_credits",
+            "currency",
         ):
             if key in supplied:
                 value = supplied.get(key)
