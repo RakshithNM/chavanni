@@ -31,6 +31,8 @@ HEADERS = {
 }
 # A longer time without any price is a gap: exchange holidays are never this long.
 HISTORY_GAP_DAYS = 15
+# How far Yahoo's date for a split may be from the real one, as in the ledger's `split_date_conflicts`.
+SPLIT_DATE_SLACK_DAYS = 7
 US_PRICE_SOURCE = "yahoo_us"
 DEFAULT_US_TIMEZONE = ZoneInfo("America/New_York")
 # Blocklist known non-US venues so free-text US spellings (NasdaqGS, XNAS, XNYS, ARCX, NYSE ARCA,
@@ -544,10 +546,12 @@ def _would_fill_a_gap_too_high(
     `yahoo` and `exchange` are the saved closes. Unlike in `_misses_a_consolidation`, Yahoo's can be
     too low because of any split or bonus that wasn't known when they were saved.
     """
+
+    def near(day: date, dates: Collection[date]) -> bool:
+        return any(abs((day - d).days) <= SPLIT_DATE_SLACK_DAYS for d in dates)
+
     for ex, factor in recorded_splits.items():
-        # One that Yahoo lists within a week is the same, as in `split_date_conflicts`.
-        listed = any(abs((ex - day).days) <= 7 for day in splits)
-        if factor < 1 and ex <= today and not listed:
+        if factor < 1 and ex <= today and not near(ex, splits):
             before = next((px for day, px in reversed(parsed) if day < ex), None)
             after = next((px for day, px in parsed if day >= ex), None)
             if before is None or after is None:
@@ -555,20 +559,29 @@ def _would_fill_a_gap_too_high(
             # What it should be before that day: the exchange's close, or else as much lower as the
             # consolidation makes it. Halfway to a price adjusted for it decides, as prices move too.
             before, right = next(
-                ((px, exchange[d]) for d, px in reversed(parsed) if d < ex and d in exchange),
+                (
+                    (px, exchange[d])
+                    for d, px in reversed(parsed)
+                    if d < ex and d in exchange and not near(d, splits)
+                ),
                 (before, after * Decimal(str(factor))),
             )
             if before > right / Decimal(str(math.sqrt(factor))):
                 return True
     # Such a split or bonus makes all of Yahoo's closes before it too low, so between two of them a
-    # rise in only the older ones is a consolidation. The exchange's closes are never too low. Those
-    # under 10 paise are left out, as rounding alone changes them too much.
-    raising = sorted(
-        ex for ex in {*splits, *recorded_splits} if ex <= today and recorded_splits.get(ex, 2) > 1
-    )
+    # rise in only the older ones is a consolidation. The exchange's closes are never too low. Left
+    # out are closes under 10 paise, which rounding alone changes too much, and days near a split,
+    # which Yahoo can count on the wrong side of it.
+    known = {*splits, *recorded_splits}
+    raising = sorted(ex for ex in known if ex <= today and recorded_splits.get(ex, 2) > 1)
+    compared = [(d, px) for d, px in parsed if not near(d, known)]
     for start, end in pairwise([date.min, *raising, date.max]):
         for saved, can_be_low in ((yahoo, end != date.max), (exchange, False)):
-            rises = [px / saved[d] for d, px in parsed if start <= d < end and saved.get(d, 0) >= Decimal("0.1")]
+            rises = [
+                px / saved[d]
+                for d, px in compared
+                if start <= d < end and saved.get(d, 0) >= Decimal("0.1")
+            ]
             if rises and rises[0] > Decimal("1.2") * (max(rises[-1], 1) if can_be_low else 1):
                 return True
     return False

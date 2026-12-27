@@ -258,15 +258,25 @@ def test_a_gap_is_filled_when_yahoo_misses_no_consolidation(world: World, ratio:
     assert {px for day, px in history.items() if day < SPLIT_DAY} == {D("25") if ratio == "0.5" else D("100")}
 
 
-def test_a_gap_is_filled_when_a_consolidation_is_recorded_a_day_late(world: World) -> None:
+@pytest.mark.parametrize(
+    ("ratio", "recorded", "listed", "before"),
+    [("0.5", 19, 18, "25"), ("2", 18, 19, "100"), ("2", None, 19, "100")],
+)
+def test_a_gap_is_filled_when_yahoos_split_date_is_a_day_off(
+    world: World, ratio: str, recorded: int | None, listed: int, before: str
+) -> None:
     iid = _share(world)
     world.event(world.acc_a, iid, "OPENING_LOT", "2025-01-08", "10", "250")
     _price_file(world, TODAY, "INE000A01011", "50")
-    listed = date(2025, 6, 18)  # one of the days with a close
-    _record(world, iid, "SPLIT", "0.5", listed + timedelta(days=1))
-    answer = _yahoo(date(2025, 1, 1), {date.max: 50.0}, {listed: 0.5})
+    # The exchange's close on the day that Yahoo counts on the wrong side of the split.
+    _price_file(world, date(2025, 6, 18), "INE000A01011", "25" if ratio == "0.5" else "50")
+    if recorded:
+        _record(world, iid, "SPLIT", ratio, date(2025, 6, recorded))
+    answer = _yahoo(date(2025, 1, 1), {date.max: 50.0}, {date(2025, 6, listed): float(ratio)})
     _sync(world, answer, only_gaps=True)
-    assert _history(world, iid)[date(2025, 1, 1)] == D("25")
+    history = _history(world, iid)
+    assert history[date(2025, 1, 1)] == D(before)
+    assert date(2025, 6, 18) not in history  # the exchange's close is kept
     assert _sync(world, answer, only_gaps=True)[1] == 0
 
 
