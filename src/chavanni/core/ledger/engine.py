@@ -9624,7 +9624,7 @@ def _convert_price_point(
       If the FX rate is missing, returns `(None, fx_target)` so callers distinguish a missing rate
       from a missing price.
     """
-    if _withheld_for_split(ledger, pt):
+    if withheld_for_split(ledger, pt):
         return None, None
     adj = _per_unit_on(ledger, pt, valuation_date) if adjust_per_unit else pt
     pt_ccy = normalize_currency(adj.currency)
@@ -9814,7 +9814,8 @@ def split_date_conflicts(ledger: Ledger, instrument_id: int) -> list[SplitDateCo
     return out
 
 
-def _withheld_for_split(ledger: Ledger, pt: PricePoint) -> bool:
+def withheld_for_split(ledger: Ledger, pt: PricePoint) -> bool:
+    """Whether a split-date conflict makes this Yahoo close unsafe to use."""
     return pt.source == "yahoo_us" and any(
         c.covers(pt.as_of) for c in split_date_conflicts(ledger, pt.instrument_id)
     )
@@ -9826,7 +9827,7 @@ def latest_close_withheld_for_split(ledger: Ledger, instrument_id: int, on: date
     if not series:
         return False
     idx = bisect_right(_price_dates(ledger, instrument_id, series), on) - 1
-    return idx >= 0 and _withheld_for_split(ledger, series[idx])
+    return idx >= 0 and withheld_for_split(ledger, series[idx])
 
 
 def per_unit_factor(ledger: Ledger, instrument_id: int, start: date, target: date) -> Decimal:

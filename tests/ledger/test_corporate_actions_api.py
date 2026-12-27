@@ -101,6 +101,26 @@ def test_create_a_bonus_gives_whole_shares_and_lists_the_dropped_fraction(world:
         assert bonus_lot["acq_date"] == "2021-03-05"
 
 
+def test_price_history_is_per_share_as_shares_are_today(world: World) -> None:
+    inst = world.instrument()
+    world.buy(world.acc_a, inst, "2020-01-10", "10", "15000")
+    for price, day in (("1500", "2026-12-01"), ("1510", "2026-12-02"), ("302", "2026-12-03"), ("152", "2026-12-08")):
+        world.price(inst, price, day)
+    split = _body(inst, action_kind="SPLIT", ex_date="2026-12-03", ratio_num="5")
+    with world.client() as client:
+
+        def history() -> list[str]:
+            return [p["price"] for p in client.get(f"/api/holdings/{inst}").json()["price_history"]]
+
+        assert history() == ["1500.00", "1510.00", "302.00", "152.00"]
+        assert client.post("/api/corporate-actions", json=split, headers=ORIGIN).status_code == 200
+        # The ex-date's own price is already for the new shares.
+        assert history() == ["300.00", "302.00", "302.00", "152.00"]
+        bonus = _body(inst, ex_date="2026-12-08")
+        assert client.post("/api/corporate-actions", json=bonus, headers=ORIGIN).status_code == 200
+        assert history() == ["150.00", "151.00", "151.00", "152.00"]
+
+
 def test_without_an_allotment_date_the_response_says_the_ex_date_was_used(world: World) -> None:
     inst = _one_holder(world)
     with world.client() as client:

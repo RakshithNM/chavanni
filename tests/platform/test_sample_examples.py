@@ -271,6 +271,20 @@ def test_moved_and_gifted_shares_keep_their_cost_and_are_not_cashflows(sample) -
     assert len(gifts.inside_units) >= 2 and not gifts.unclear_event_ids
 
 
+def test_sample_prices_fall_on_the_day_of_a_recorded_bonus(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(clock, "now_utc", lambda: datetime(2026, 12, 24, 6, tzinfo=UTC))
+    conn = connect_rw(ensure_sample_database(_real(tmp_path), fresh=True).db_path)
+    prices = conn.execute(
+        "SELECT CAST(p.price AS REAL) FROM prices p JOIN instruments i ON i.id = p.instrument_id "
+        "WHERE i.ticker = 'RELIANCE' AND p.as_of BETWEEN '2024-10-20' AND '2024-11-08' ORDER BY p.as_of"
+    ).fetchall()
+    conn.close()
+    before, after = (row[0] for row in prices)  # 26 October and 5 November, around a 1:1 bonus
+    assert before / after == pytest.approx(2, rel=0.05)
+
+
 def test_a_real_ledger_never_gets_the_examples(tmp_path: Path) -> None:
     cfg = _real(tmp_path)
     ensure_sample_database(cfg, fresh=True)

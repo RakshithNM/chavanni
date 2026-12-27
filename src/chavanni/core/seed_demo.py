@@ -178,6 +178,7 @@ def seed_demo_data(conn: sqlite3.Connection) -> dict[str, int]:
         conn.execute("INSERT OR IGNORE INTO nav_2018_01_31 (instrument_id, fmv, source) VALUES (?, '1140.00', 'nse_seed')", (inst_ids["INFY"],))
 
         # Corporate actions: INFY 1:1 bonus (2018-09-04) & RELIANCE 1:1 bonus (2024-10-28)
+        reliance_bonus = date(2024, 10, 28)
         conn.execute(
             """
             INSERT OR IGNORE INTO corporate_actions (instrument_id, action_kind, ex_date, ratio_num, ratio_den, source, created_at)
@@ -188,9 +189,9 @@ def seed_demo_data(conn: sqlite3.Connection) -> dict[str, int]:
         conn.execute(
             """
             INSERT OR IGNORE INTO corporate_actions (instrument_id, action_kind, ex_date, ratio_num, ratio_den, source, created_at)
-            VALUES (?, 'BONUS', '2024-10-28', '1', '1', 'nse_corporate', ?)
+            VALUES (?, 'BONUS', ?, '1', '1', 'nse_corporate', ?)
             """,
-            (inst_ids["RELIANCE"], now),
+            (inst_ids["RELIANCE"], reliance_bonus.isoformat(), now),
         )
 
         # Distinct price-trajectory profiles per instrument over 37 months for crisp TWR vs benchmark chart
@@ -268,6 +269,8 @@ def seed_demo_data(conn: sqlite3.Connection) -> dict[str, int]:
                 px = monthly_price(key, m_idx)
                 if third:
                     px += ((monthly_price(key, m_idx + 1) - px) * third / 3).quantize(Decimal("0.01"))
+                if key == "RELIANCE" and d < reliance_bonus:
+                    px *= 2
                 _insert_price(key, d, px, Decimal("0.994"))
         # Ensure exact latest price on today
         for key, cur_px in latest_px.items():

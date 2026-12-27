@@ -1711,6 +1711,18 @@ def test_split_recorded_early_leaves_the_value_unknown(tmp_path: Path) -> None:
     _sheet, unpriced = _schedule_fa(conn, inst_id)
     assert date(2024, 6, 7) in unpriced
     assert date(2024, 6, 6) not in unpriced
+
+    with write_tx(conn):  # a price entered by hand is still in the chart
+        conn.execute(
+            "INSERT INTO prices (instrument_id, as_of, source, price, currency) "
+            "VALUES (?, '2024-06-07', 'manual', '121', 'USD')",
+            (inst_id,),
+        )
+    chart = _client(cfg, conn).get(f"/api/holdings/{inst_id}").json()["price_history"]
+    assert [(p["as_of"], p["source"]) for p in chart[-2:]] == [
+        ("2024-06-06", "yahoo_us"),
+        ("2024-06-07", "manual"),
+    ]
     conn.close()
 
 
