@@ -19,6 +19,7 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 ### Changed
 - **Sample data:** now also shows government and matured gold bonds, a fund switch, an intraday trade, a split, a demerger, a gift, US shares with ESPP, dividends and a full Schedule FA year, a goal projection, a balance that doesn't match, and more to approve in **Inbox**. Leave and reopen it to see the new examples.
 - **Settings:** now opens on a new **General** tab holding Theme and restoring dismissed margin notes.
+- **Inbox → To review** says what changes when you approve: each figure before and after, with the difference, and "No change" where a total stays the same. By [Vijay Singh](https://github.com/vijayksingh) (#399).
 
 ### Fixed
 - **Privacy mode:** amounts that still showed in a tax harvesting warning, in notes on holdings and sales (bonus stripping, a cost you entered, stated EPF or PPF balances) and in notices about an imported file are now hidden.
