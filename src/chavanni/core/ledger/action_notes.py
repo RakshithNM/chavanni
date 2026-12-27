@@ -6,15 +6,28 @@ from chavanni.core.ledger.models import ONE, ZERO, Ledger, ReplayResult
 from chavanni.core.number_format import plain_decimal as _plain
 
 
-def share_action_statement_notes(ledger: Ledger, replay: ReplayResult) -> list[str]:
-    """Say when a statement's whole-share credit is less than the action's exact units."""
+def share_action_statement_notes(
+    ledger: Ledger,
+    replay: ReplayResult,
+    *,
+    action_id: int | None = None,
+    pan: str | None = None,
+) -> list[str]:
+    """Say when a statement's whole-share credit is less than the action's exact units.
+
+    `action_id` and `pan` keep only that action's notes and that person's accounts.
+    """
     totals = getattr(replay, "statement_share_credit_totals_by_action", {}) or {}
     out: list[str] = []
     for eff in getattr(replay, "share_action_effects", ()) or ():
         credited = totals.get((eff.action_id, eff.account_id), ZERO)
         if credited <= ZERO:
             continue
+        if action_id is not None and eff.action_id != action_id:
+            continue
         acc = ledger.accounts.get(eff.account_id)
+        if pan is not None and (acc is None or acc.owner_pan != pan):
+            continue
         label = f"{acc.institution} · {acc.external_id}" if acc is not None else "the account"
         action_word = "merger" if eff.action_kind == "MERGER" else "demerger"
         if credited < eff.units_after:
