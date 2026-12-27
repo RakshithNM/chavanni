@@ -36,6 +36,7 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 - **File errors about vests and cover sales:** CSV and `statement-v1` errors now name the row at fault instead of the first row (#452).
 - **Set price** now shows for a share, ETF, mutual fund or gold bond held in rupees that has no price (#452).
 - **Foreign dividends:** the **Tax date** you're adding is no longer cut off, on a phone or in the side panel on a wider screen (#452).
+- **Holdings:** after a split or bonus, **Enter price by hand** no longer starts with the adjusted price. Saving it unchanged used to divide the price again, by [AjanRaj](https://github.com/ajanraj).
 
 ## [0.7.0] - 2026-12-27
 
