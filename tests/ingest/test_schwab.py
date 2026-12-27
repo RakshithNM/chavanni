@@ -749,24 +749,52 @@ def test_undoing_the_other_file_after_skipping_a_conflict_loses_no_trade(files: 
 
 
 @pytest.mark.parametrize(
-    ("first", "later"),
+    ("first", "later", "saved"),
     [
-        ([trade("05/06/2025", "Buy", "50", "$10.00", "-$500.00")], [trade("05/06/2025", "Buy", "250", "$2.00", "-$500.00")]),
+        (
+            [trade("05/06/2025", "Buy", "50", "$10.00", "-$500.00")],
+            [trade("05/06/2025", "Buy", "250", "$2.00", "-$500.00")],
+            "$500.00)",
+        ),
         (
             [trade("03/28/2025", "Cash Dividend", amount="$10.00")],
             [trade("03/28/2025", "NRA Tax Adj", amount="-$2.50"), trade("03/28/2025", "Cash Dividend", amount="$10.00")],
+            "$10.00)",
         ),
     ],
 )
 def test_a_row_that_changed_since_the_last_file_is_asked_about(
-    files: Files, first: list[dict[str, str]], later: list[dict[str, str]]
+    files: Files, first: list[dict[str, str]], later: list[dict[str, str]], saved: str
 ) -> None:
     files.add(brokerage_csv(first))
     before = files.events()
     raw = brokerage_csv(later)
     assert (files.preview(raw).conflict_count, files.preview(raw).new_count) == (1, 0)
+    (asked,) = [d for d in files.preview(raw).diff_events if d.status == "conflict"]
+    assert "₹" not in asked.reason
+    assert asked.reason.endswith(saved)
     files.add(raw)
     assert files.events() == before
+
+
+def test_a_trade_saved_in_another_account_is_shown_in_dollars(files: Files) -> None:
+    by_hand = _csv(
+        ["account", "institution", "pan", "kind", "ticker", "name", "event_type", "trade_date", "quantity", "price", "currency"],
+        [
+            {
+                "account": "HOME", "institution": "Other Broker", "pan": PAN, "kind": "equity",
+                "ticker": "EXFD", "name": "EXAMPLE FUND", "event_type": "BUY",
+                "trade_date": "2025-05-06", "quantity": "2", "price": "1200", "currency": "USD",
+            }
+        ],
+    )
+    files.add(by_hand, "by-hand.csv")
+    raw = brokerage_csv([trade("05/06/2025", "Buy", "2", "$1,200.00", "-$2,400.00")])
+    owners = {u.account_key: PAN for u in files.preview(raw).unconfirmed_accounts}
+    (row,) = files.preview(raw, pan_confirmations=owners).diff_events
+    assert row.status == "conflict"
+    assert row.reason.startswith("Cross-source match in Other Broker · HOME")
+    assert row.reason.endswith("2 units, $2,400.00)")
 
 
 def test_rows_not_added_stay_listed_after_the_import(files: Files) -> None:
