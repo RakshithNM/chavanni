@@ -249,7 +249,8 @@ describe("Corporate actions UI surfaces", () => {
         onFixOpeningLot={() => {}}
       />
     );
-    expect(screen.getByText(hint)).toBeTruthy();
+    // Reconcile has it twice: in the table, and in the list that phones show instead.
+    expect(screen.getAllByText(hint)).toHaveLength(2);
 
     render(
       <HoldingDetailSummary
@@ -287,6 +288,6 @@ describe("Corporate actions UI surfaces", () => {
         onQuickAddTransaction={() => {}}
       />
     );
-    expect(screen.getAllByText(hint).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText(hint).length).toBeGreaterThanOrEqual(3);
   });
 });

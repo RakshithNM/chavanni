@@ -10,6 +10,11 @@ export function formatUnits(units: string | number, decimals?: number): string {
     .replace("-", "−");
 }
 
+/** Units with the word after them: "150 units", "1 unit", "253.165 units". */
+export function unitsText(units: string | number): string {
+  return `${formatUnits(units)} ${Number(units) === 1 ? "unit" : "units"}`;
+}
+
 /** A stored number with Indian commas and every digit it has, for a change someone approves. */
 export function groupDigits(value: string): string {
   const m = /^(-?)(\d+)(\.\d+)?$/.exec(value);

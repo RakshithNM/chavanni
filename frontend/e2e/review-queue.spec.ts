@@ -147,7 +147,7 @@ test("agent submits statement & corporate action via MCP, owner reviews, approve
 
   // Check Reconcile shows Transcribed by an agent badge
   await page.goto(`${server.url}/#reconcile`);
-  await expect(page.getByText("Transcribed by an agent")).toBeVisible();
+  await expect(page.getByText("Transcribed by an agent").filter({ visible: true })).toHaveCount(1);
 
   // Legacy #inbox?tab=jobs AND cold-load /inbox?tab=jobs redirect cleanly to Settings -> Sync & Backups and survive reload
   await page.goto(`${server.url}/#inbox?tab=jobs`);

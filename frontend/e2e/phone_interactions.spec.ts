@@ -145,8 +145,8 @@ test("Open lots table scrolls inside its box with an opaque sticky first column 
   }
 });
 
-test("Reconcile Action column is not fixed over account numbers at 390 px", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+test("Reconcile Action column is not fixed over account numbers at 800 px", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 844 });
   await openApp(page, "/reconcile");
   await expect(
     page.getByRole("heading", { name: "Reconcile statements vs computed ledger" })
@@ -171,6 +171,71 @@ test("Reconcile Action column is not fixed over account numbers at 390 px", asyn
     .filter({ has: page.getByRole("columnheader", { name: "Action" }) })
     .first();
   expect(await wrapper.getAttribute("tabindex")).toBe("0");
+});
+
+test("Reconcile on a phone shows a mismatch's figures and its fix without scrolling sideways", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 844 });
+  await page.route("**/api/reconcile*", async (route) => {
+    const response = await route.fetch();
+    const [row] = await response.json();
+    await route.fulfill({
+      response,
+      json: [
+        {
+          ...row,
+          reported_units: "2371.1610",
+          computed_units: "2121.1610",
+          diff_units: "-250.0000",
+          status: "mismatch",
+        },
+      ],
+    });
+  });
+  await openApp(page, "/reconcile");
+  const card = page.getByTestId("reconcile-cards").getByRole("article");
+  await expect(card).toHaveCount(1);
+  await card.scrollIntoViewIfNeeded();
+  await expect(card.getByText("▼ −250 units")).toBeInViewport({ ratio: 1 });
+  await expect(card.getByText("Statement 2,371.161 · Computed 2,121.161")).toBeInViewport({ ratio: 1 });
+  await expect(card.getByRole("button", { name: /Inspect \/ fix/ })).toBeInViewport({ ratio: 1 });
+});
+
+test("Recent activity on a phone shows the amount and units, and opens the holding", async ({ page }) => {
+  let name = "";
+  await page.setViewportSize({ width: 360, height: 844 });
+  await page.route("**/api/overview*", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    // A holding still held, so its panel has something to open.
+    const [held] = body.top_holdings;
+    name = held.name;
+    body.recent_events = [
+      {
+        ...body.recent_events[0],
+        instrument_id: held.instrument_id,
+        instrument_name: name,
+        account_label: "Zerodha · ZRD-1",
+        event_type: "BUY",
+        instrument_kind: "equity",
+        cost_known: true,
+        currency: "INR",
+        quantity: "253.165",
+        amount: "124965000.00",
+      },
+    ];
+    await route.fulfill({ response, json: body });
+  });
+  await openApp(page, "/overview");
+  const row = page.getByTestId("recent-activity-cards").getByRole("button");
+  await expect(row).toHaveCount(1);
+  await row.scrollIntoViewIfNeeded();
+  await expect(row.getByText("₹12,49,65,000")).toBeInViewport({ ratio: 1 });
+  await expect(row.getByText("253.165 units")).toBeInViewport({ ratio: 1 });
+  await expect(row.getByText(/^Buy · .* · Zerodha · ZRD-1$/)).toBeInViewport({ ratio: 1 });
+  await row.click();
+  await expect(page.getByRole("complementary", { name })).toBeVisible();
 });
 
 test("Overview Unrealized P&L stays inside its cell, also for crores", async ({ page }) => {
