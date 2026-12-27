@@ -424,6 +424,7 @@ def _believable_prices(
     own_prices: list[tuple[date, Decimal]],
     *,
     isin_current_on: date | None,
+    cut_after_last_trade: bool = True,
 ) -> list[tuple[date, Decimal]]:
     """Leave out the days when a split makes Yahoo's prices wrong for this share's units.
 
@@ -431,6 +432,7 @@ def _believable_prices(
       is then far above the close.
     - From the first split after the last trade, unless it is recorded or a price file had this ISIN
       since (`isin_current_on`): a split gives a share a new ISIN, and the ticker follows that one.
+      `cut_after_last_trade=False` leaves this to the caller, which checks the units held instead.
     """
     splits = sorted({*yahoo_splits, *recorded_splits})
     if not splits:
@@ -454,7 +456,7 @@ def _believable_prices(
         default=date.min,
     )
     end = date.max
-    if own_prices:
+    if own_prices and cut_after_last_trade:
         last_trade = own_prices[-1][0]
         end = next(
             (
@@ -937,6 +939,27 @@ def _matches_own_prices_for_exchange(
     return compared == 0 or matched > 0
 
 
+def _closes_miss_trades(
+    closes: Mapping[date, Decimal], trade_prices: list[tuple[date, Decimal]]
+) -> bool:
+    """Whether a saved close is far from what was paid or received that day.
+
+    Closes from before a split that the trades already count look like this. An incremental window
+    shows neither the split nor those days.
+    """
+    for day, own in trade_prices:
+        near = next(
+            (closes[d] for n in range(5) if (d := day - timedelta(days=n)) in closes), None
+        )
+        if (
+            near is not None
+            and own > Decimal("0")
+            and not near * Decimal("0.65") <= own <= near * Decimal("1.5")
+        ):
+            return True
+    return False
+
+
 def _unrecorded_pre_split_cutoff(
     native_ledger,
     inst_id: int,
@@ -944,7 +967,7 @@ def _unrecorded_pre_split_cutoff(
     yahoo_splits: Mapping[date, float],
     explained_dates: set[date],
     trade_prices: list[tuple[date, Decimal]],
-) -> tuple[date, list[date]]:
+) -> tuple[date, list[date], list[date]]:
     """Detect unrecorded Yahoo splits where units were actually held on the split date.
 
     - Replays the native ledger on `s - 1 day`: if no units were held (e.g. sold before split and
@@ -953,27 +976,21 @@ def _unrecorded_pre_split_cutoff(
     - Exempts split `s` only when a pre-split BUY/SELL trade price (never OPENING_LOT average
       cost) matches `near / (product of unexplained split factors after the trade up to some
       t >= s)`. That recognises both forward and reverse splits already folded into imported lots
-      while rejecting discounted buys whose price does not fit the split ratio.
+      while rejecting discounted buys whose price does not fit the split ratio. This holds whether
+      or not units were still held at `s`: the history before it is in the new shares either way.
+
+    Returns the first blocking split, all blocking splits, and the exempted ones, whose earlier
+    closes are per share as it was before and so don't fit the lots.
     """
     unexplained = [s for s in sorted(yahoo_splits) if s not in explained_dates]
     if not unexplained:
-        return date.max, []
+        return date.max, [], []
     from chavanni.core.ledger.engine import replay_lots
 
     closes = {d: px for d, px, _ in parsed}
     blocking: list[date] = []
+    already_counted: list[date] = []
     for s in unexplained:
-        rep_before = replay_lots(native_ledger, as_of=s - timedelta(days=1))
-        units_before = sum(
-            (
-                lot.remaining_units
-                for lot in rep_before.open_lots
-                if lot.instrument_id == inst_id and lot.remaining_units > Decimal("0")
-            ),
-            Decimal("0"),
-        )
-        if units_before <= Decimal("0"):
-            continue
         pre_trades = [(d, px) for d, px in trade_prices if d < s and px > Decimal("0")]
         saw_pre_split_match = False
         saw_post_split_price = False
@@ -992,11 +1009,21 @@ def _unrecorded_pre_split_cutoff(
             ):
                 saw_post_split_price = True
         if saw_post_split_price and not saw_pre_split_match:
+            already_counted.append(s)
+            continue
+        rep_before = replay_lots(native_ledger, as_of=s - timedelta(days=1))
+        units_before = sum(
+            (
+                lot.remaining_units
+                for lot in rep_before.open_lots
+                if lot.instrument_id == inst_id and lot.remaining_units > Decimal("0")
+            ),
+            Decimal("0"),
+        )
+        if units_before <= Decimal("0"):
             continue
         blocking.append(s)
-    if not blocking:
-        return date.max, []
-    return min(blocking), blocking
+    return min(blocking, default=date.max), blocking, already_counted
 
 
 def sync_us_equity_prices(
@@ -1126,14 +1153,15 @@ def sync_us_equity_prices(
             group = sorted(set(instrument_group_ids(conn, inst_id)) | {inst_id})
             group_marks = ",".join("?" for _ in group)
             # Count only yahoo_us rows for history gaps so one manual price never hides missing history.
-            us_price_days = {
-                date.fromisoformat(str(p["as_of"])[:10])
+            us_closes = {
+                date.fromisoformat(str(p["as_of"])[:10]): Decimal(p["price"])
                 for p in conn.execute(
-                    f"SELECT as_of FROM prices WHERE source = ? "
+                    f"SELECT as_of, price FROM prices WHERE source = ? "
                     f"AND instrument_id IN ({group_marks})",
                     (US_PRICE_SOURCE, *group),
                 )
             }
+            us_price_days = us_closes.keys()
             ev_bounds = conn.execute(
                 f"""
                 SELECT MIN(le.trade_date) AS first_trade, MAX(le.trade_date) AS last_trade
@@ -1173,16 +1201,19 @@ def sync_us_equity_prices(
             if last_unit_trade is None:
                 last_unit_trade = today
 
-            has_gap = _has_history_gap(first_trade, us_price_days)
+            trade_px = _own_trade_prices(conn, group)
+            needs_history = _has_history_gap(first_trade, us_price_days) or _closes_miss_trades(
+                us_closes, trade_px
+            )
             is_incremental = False
             if refetch_history:
                 start_d = first_trade - timedelta(days=7)
             elif not is_open:
-                if not has_gap and us_price_days and max(us_price_days) >= last_unit_trade:
+                if not needs_history and max(us_price_days) >= last_unit_trade:
                     continue
                 start_d = first_trade - timedelta(days=7)
             else:
-                if has_gap or not us_price_days:
+                if needs_history:
                     start_d = first_trade - timedelta(days=7)
                 else:
                     latest_us = max(us_price_days)
@@ -1268,7 +1299,6 @@ def sync_us_equity_prices(
 
             yahoo_splits = sorted(yahoo_splits_map)
             own_px = _own_prices(conn, group)
-            trade_px = _own_trade_prices(conn, group)
             if not _matches_own_prices_for_exchange(
                 parsed,
                 trade_px,
@@ -1307,8 +1337,10 @@ def sync_us_equity_prices(
                 explained_dates,
                 own_px,
                 isin_current_on=None,
+                # A US split keeps the ISIN, and shares can arrive later without a trade.
+                cut_after_last_trade=False,
             )
-            pre_split_cutoff, blocking_splits = _unrecorded_pre_split_cutoff(
+            pre_split_cutoff, blocking_splits, already_counted = _unrecorded_pre_split_cutoff(
                 native_ledger,
                 inst_id,
                 effective_parsed,
@@ -1318,9 +1350,14 @@ def sync_us_equity_prices(
             )
             if pre_split_cutoff < date.max:
                 believable = [(d, px) for d, px in believable if d < pre_split_cutoff]
+            # These lots already count the split's new shares; an older close is per old share.
+            counted_from = max(already_counted, default=date.min)
+            believable = [(d, px) for d, px in believable if d >= counted_from]
 
             kept = {d for d, _px in believable}
             prev_by_date = {d: pc for d, _px, pc in effective_parsed}
+            if already_counted and believable:
+                prev_by_date[believable[0][0]] = None  # the close before it is per old share
             first_parsed_date = effective_parsed[0][0]
             batch = [
                 (
@@ -1353,6 +1390,7 @@ def sync_us_equity_prices(
                         s.isoformat()
                         for s in yahoo_splits
                         if s not in explained_dates
+                        and s not in already_counted
                         and any(d >= s and d not in kept for d, _px, _pc in effective_parsed)
                     ),
                 }
@@ -1369,6 +1407,13 @@ def sync_us_equity_prices(
                         f"AND source = ? AND as_of >= ?",
                         (*group, US_PRICE_SOURCE, pre_split_cutoff.isoformat()),
                     )
+                if already_counted:
+                    # Also days this answer doesn't have, saved by an earlier sync.
+                    conn.execute(
+                        f"DELETE FROM prices WHERE instrument_id IN ({group_marks}) "
+                        f"AND source = ? AND as_of < ?",
+                        (*group, US_PRICE_SOURCE, counted_from.isoformat()),
+                    )
                 if batch:
                     conn.executemany(
                         """
@@ -1382,6 +1427,9 @@ def sync_us_equity_prices(
                         batch,
                     )
                 if withheld_split_dates:
+                    split_factors = json.dumps(
+                        {d: yahoo_splits_map[date.fromisoformat(d)] for d in withheld_split_dates}
+                    )
                     conn.executemany(
                         """
                         UPDATE instruments
@@ -1389,13 +1437,18 @@ def sync_us_equity_prices(
                             json_set(
                                 CASE WHEN json_valid(coalesce(metadata, '')) THEN metadata ELSE '{}' END,
                                 '$.yahoo_us_unrecorded_split_dates',
+                                json(?),
+                                '$.yahoo_us_unrecorded_split_factors',
                                 json(?)
                             ),
                             '$.yahoo_us_exchange_mismatch'
                         )
                         WHERE id = ?
                         """,
-                        [(json.dumps(withheld_split_dates), gid) for gid in group],
+                        [
+                            (json.dumps(withheld_split_dates), split_factors, gid)
+                            for gid in group
+                        ],
                     )
                 else:
                     conn.executemany(
@@ -1404,6 +1457,7 @@ def sync_us_equity_prices(
                         SET metadata = json_remove(
                             CASE WHEN json_valid(coalesce(metadata, '')) THEN metadata ELSE '{}' END,
                             '$.yahoo_us_unrecorded_split_dates',
+                            '$.yahoo_us_unrecorded_split_factors',
                             '$.yahoo_us_exchange_mismatch'
                         )
                         WHERE id = ?
