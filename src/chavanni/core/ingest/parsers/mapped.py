@@ -22,6 +22,7 @@ from chavanni.core.ingest.accounts import (
     normalize_account_name,
     normalize_reported_account,
 )
+from chavanni.core.ingest.file_guidance import DamagedTextError
 from chavanni.core.ingest.instrument_kind import instrument_kind_for_row
 from chavanni.core.ingest.instrument_names import fuller_name
 from chavanni.core.ingest.models import (
@@ -2305,7 +2306,7 @@ def parse_with_saved_mapping_or_recipe(
 
     try:
         table = load_table(raw_bytes, filename)
-    except (ChildBusyError, ChildTimeoutError):
+    except (ChildBusyError, ChildTimeoutError, DamagedTextError):
         raise
     except IngestionError:
         return None
