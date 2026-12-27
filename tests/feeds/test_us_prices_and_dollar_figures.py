@@ -1998,6 +1998,21 @@ def test_split_ratio_warning_survives_a_date_edit_without_filtering_closes(tmp_p
     conn.close()
 
 
+@pytest.mark.parametrize("metadata", ["null", "[]"])
+def test_split_ratio_check_survives_metadata_that_is_not_an_object(
+    tmp_path: Path, metadata: str
+) -> None:
+    _cfg, conn, inst_id = _split_env(tmp_path)
+    _record_split(conn, inst_id, "2024-06-10", "2", "1")
+    with write_tx(conn):
+        conn.execute("UPDATE instruments SET metadata = ? WHERE id = ?", (metadata, inst_id))
+    _sync_split(conn, inst_id)
+    ledger, _holding = _holding_at(conn, inst_id)
+    assert _price(ledger, inst_id, _SPLIT_END) is not None
+    assert "10:1" in _reasons(conn, inst_id)[UNRECORDED_US_SPLIT].detail
+    conn.close()
+
+
 def test_split_dates_saved_without_ratios_are_not_claimed_to_match(tmp_path: Path) -> None:
     _cfg, conn, inst_id = _split_env(tmp_path)
     _record_split(conn, inst_id, "2024-06-07", "2", "1")

@@ -1550,8 +1550,9 @@ def sync_us_equity_prices(
                 # Keep Yahoo's ratio even when it matches today: the user can edit the
                 # split after this date leaves the daily sync window. These observations
                 # are for advice only, separate from the dates that withhold prices.
-                previous = native_ledger.instruments[inst_id].metadata.get(
-                    "yahoo_us_split_ratio_checks"
+                meta = native_ledger.instruments[inst_id].metadata
+                previous = (
+                    meta.get("yahoo_us_split_ratio_checks") if isinstance(meta, dict) else None
                 )
                 checks = {
                     day.isoformat(): factor
