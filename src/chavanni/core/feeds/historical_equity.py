@@ -9,6 +9,7 @@ import sqlite3
 from collections.abc import Collection, Mapping
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from decimal import Decimal
+from itertools import pairwise
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
@@ -530,6 +531,49 @@ def _misses_a_consolidation(
     )
 
 
+def _would_fill_a_gap_too_high(
+    parsed: list[tuple[date, Decimal]],
+    splits: Collection[date],
+    yahoo: Mapping[date, Decimal],
+    exchange: Mapping[date, Decimal],
+    recorded_splits: Mapping[date, float],
+    today: date,
+) -> bool:
+    """Whether Yahoo's answer for a share with a gap seems to miss a consolidation it adjusts for.
+
+    `yahoo` and `exchange` are the saved closes. Unlike in `_misses_a_consolidation`, Yahoo's can be
+    too low because of any split or bonus that wasn't known when they were saved.
+    """
+    for ex, factor in recorded_splits.items():
+        # One that Yahoo lists within a week is the same, as in `split_date_conflicts`.
+        listed = any(abs((ex - day).days) <= 7 for day in splits)
+        if factor < 1 and ex <= today and not listed:
+            before = next((px for day, px in reversed(parsed) if day < ex), None)
+            after = next((px for day, px in parsed if day >= ex), None)
+            if before is None or after is None:
+                continue
+            # What it should be before that day: the exchange's close, or else as much lower as the
+            # consolidation makes it. Halfway to a price adjusted for it decides, as prices move too.
+            before, right = next(
+                ((px, exchange[d]) for d, px in reversed(parsed) if d < ex and d in exchange),
+                (before, after * Decimal(str(factor))),
+            )
+            if before > right / Decimal(str(math.sqrt(factor))):
+                return True
+    # Such a split or bonus makes all of Yahoo's closes before it too low, so between two of them a
+    # rise in only the older ones is a consolidation. The exchange's closes are never too low. Those
+    # under 10 paise are left out, as rounding alone changes them too much.
+    raising = sorted(
+        ex for ex in {*splits, *recorded_splits} if ex <= today and recorded_splits.get(ex, 2) > 1
+    )
+    for start, end in pairwise([date.min, *raising, date.max]):
+        for saved, can_be_low in ((yahoo, end != date.max), (exchange, False)):
+            rises = [px / saved[d] for d, px in parsed if start <= d < end and saved.get(d, 0) >= Decimal("0.1")]
+            if rises and rises[0] > Decimal("1.2") * (max(rises[-1], 1) if can_be_low else 1):
+                return True
+    return False
+
+
 def sync_historical_equity_prices(
     conn: sqlite3.Connection,
     http: httpx.Client | None = None,
@@ -544,7 +588,8 @@ def sync_historical_equity_prices(
     when the `per_holding_lookups_enabled` setting is off. `only_gaps` skips a share whose stored
     prices already cover the time since its first trade, unless a recorded split or bonus shows that
     they are too low. Then only prices from before it change, and they only go up. They stay as they
-    are while Yahoo's answer misses a later consolidation.
+    are while Yahoo's answer misses a later consolidation. A gap isn't filled while it seems to miss
+    one either.
 
     Raises `HistoryUnavailableError` when every request failed, so the job isn't shown as done.
     """
@@ -644,6 +689,7 @@ def sync_historical_equity_prices(
             price_days: set[date] = set()
             closes: dict[date, Decimal] = {}
             yahoo: dict[date, Decimal] = {}  # this share's, for days without an exchange's close
+            exchange: dict[date, Decimal] = {}
             isin_current_on: date | None = None if r["isin"] else date.max
             for p in conn.execute(
                 "SELECT instrument_id, as_of, source, price FROM prices "
@@ -661,10 +707,10 @@ def sync_historical_equity_prices(
                         and (inst_id, day.isoformat()) not in existing_bhav_dates
                     ):
                         yahoo[day] = close
-                if p["source"] in _BHAVCOPY_SOURCES and (
-                    isin_current_on is None or day > isin_current_on
-                ):
-                    isin_current_on = day
+                if p["source"] in _BHAVCOPY_SOURCES:
+                    exchange[day] = max(exchange.get(day, close), close)
+                    if isin_current_on is None or day > isin_current_on:
+                        isin_current_on = day
 
             try:
                 first_trade = date.fromisoformat(str(r["first_trade"])[:10])
@@ -708,8 +754,11 @@ def sync_historical_equity_prices(
                     errored_instruments.append(inst_id)
                 continue
 
-            if too_low_before is not None and _misses_a_consolidation(
-                parsed, splits, closes, recorded_splits, too_low_before, today
+            if (
+                _misses_a_consolidation(parsed, splits, closes, recorded_splits, too_low_before, today)
+                if too_low_before is not None
+                else only_gaps
+                and _would_fill_a_gap_too_high(parsed, splits, yahoo, exchange, recorded_splits, today)
             ):
                 continue  # The next sync asks again.
 
