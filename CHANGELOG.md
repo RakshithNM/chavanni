@@ -10,6 +10,7 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 - **Missed splits:** after you import a share sale with no matching purchase, Chavanni looks through NSE's files for a split that changed the share's ISIN and puts it in your **Inbox** to approve. It stops looking if you turn off corporate-action sync (#464).
 
 ### Fixed
+- **Empty section on Overview:** selecting an empty Stocks, ETFs, NPS, Fixed/Gold or Mutual Funds view (or an empty person when your ledger already has accounts) now shows guidance for that view instead of the new-user CAMS mutual fund setup panel. Reported by [Prateek Sharma](https://github.com/pratts) (#508).
 - **US shares with a split recorded a few days off:** TWR now leaves out just that share and names it, instead of showing `—` for the whole portfolio when money moved between the two dates (#463).
 - **Holdings total weight:** when you search or filter, the total row now shows how much of the total value those holdings make up, instead of always 100% for a search or `—` for a filter.
 - **E*TRADE reversals and skipped rows:** a day whose Cash Transactions rows take back a dividend or return tax is now left out with a warning to enter it by hand, instead of being added wrong, and a skipped RSU vest or cover sale is no longer counted as a holding change or a duplicate (#451).
