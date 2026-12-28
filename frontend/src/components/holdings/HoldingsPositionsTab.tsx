@@ -693,9 +693,7 @@ export const HoldingsPositionsTab: React.FC<{
                       </div>
                     </td>
                     <td className="num">
-                      {Number(sale.units).toLocaleString("en-IN", {
-                        maximumFractionDigits: 4,
-                      })}
+                      {formatUnits(sale.units, 4)}
                     </td>
                     <td className="text-sm">{accountName(sale)}</td>
                     <td className="text-xs text-ink-muted">{sale.cause}</td>

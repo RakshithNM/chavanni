@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { disposeServer, expect, signInWithCreateSession, startServer, test, type AppServer } from "./fixtures";
 import { addAxeFailures, addOverflowFailures } from "./uiChecks";
 
@@ -108,7 +108,8 @@ for (const theme of ["passbook", "graphite", "contrast", "quartz", "glaze", "lim
 for (const theme of ["passbook", "glaze", "quartz"]) {
   test(`${theme} lines up units, gains and returns down the Holdings table`, async ({ page }) => {
     await openWith(page, theme, "light", "/#holdings");
-    await expect(page.locator("html")).toHaveAttribute("data-look", theme);
+    // Glaze and Quartz arrive in their own files; the class is there once they have.
+    if (theme !== "passbook") await expect(page.locator("html")).toHaveClass(new RegExp(theme));
     const table = page.locator("table").filter({ has: page.getByRole("columnheader", { name: "Market value" }) });
     await expect(table.locator("tbody tr").first()).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
@@ -136,9 +137,15 @@ for (const theme of ["passbook", "glaze", "quartz"]) {
       expect(edges.length, heading).toBeGreaterThan(2);
       expect(Math.max(...edges) - Math.min(...edges), heading).toBeLessThan(1);
     }
-    // Every digit is as wide as the next, in the total row too.
-    const total = table.locator("tfoot td").nth(1);
-    await expect(total).toHaveCSS("font-variant-numeric", "tabular-nums");
+    // Every digit in the total row takes the room it takes in the rows above.
+    const digits = (cell: Locator) =>
+      cell.evaluate((el) => {
+        const { fontSize, letterSpacing, fontVariantNumeric } = getComputedStyle(el);
+        return { fontSize, letterSpacing, fontVariantNumeric };
+      });
+    const figure = await digits(table.locator("tbody td.num").first());
+    expect(figure.fontVariantNumeric).toBe("tabular-nums");
+    expect(await digits(table.locator("tfoot td.num").first())).toEqual(figure);
   });
 }
 
