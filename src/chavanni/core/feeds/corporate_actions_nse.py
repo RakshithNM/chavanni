@@ -1010,7 +1010,8 @@ def sync_nse_corporate_actions(
                 added_no_data=added_no_data,
                 added_covered=added_covered,
                 errors=gap_errors,
-                store_dividends=wants_dividends,
+                # A day read again for its price file can now give the ISINs it lacked.
+                store_dividends=day >= dividends_from,
             )
             if upserted is not None:
                 total_rows_upserted += upserted

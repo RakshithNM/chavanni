@@ -72,19 +72,28 @@ def dividend_files_read(conn: sqlite3.Connection) -> set[str]:
     }
 
 
-# The ISIN a holder had is the one just before the ex-date, as a split can change it before the
-# dividend or on the same day. So the latest file before the ex-date wins, then the earliest after.
-_BETTER_ISIN = """
-    excluded.isin IS NOT NULL AND (
-        isin IS NULL
-        OR CASE WHEN excluded.isin_file_date < COALESCE(excluded.ex_date, excluded.record_date)
-            THEN isin_file_date >= COALESCE(excluded.ex_date, excluded.record_date)
-                OR excluded.isin_file_date >= isin_file_date
-            ELSE excluded.isin_file_date < isin_file_date
-                AND isin_file_date >= COALESCE(excluded.ex_date, excluded.record_date)
-        END
-    )
-"""
+def _better_isin(new: str, saved: str) -> str:
+    """SQL for whether the ISIN in row `new` should replace the one in row `saved`.
+
+    The ISIN a holder had is the one just before the ex-date, as a split can change it before the
+    dividend or on the same day. So the latest file before the ex-date wins, then the earliest after.
+    """
+    ex_date = f"COALESCE({saved}.ex_date, {saved}.record_date)"
+    return f"""
+        {new}.isin IS NOT NULL AND (
+            {saved}.isin IS NULL
+            OR CASE WHEN {new}.isin_file_date < {ex_date}
+                THEN {saved}.isin_file_date >= {ex_date}
+                    OR {new}.isin_file_date >= {saved}.isin_file_date
+                ELSE {new}.isin_file_date < {saved}.isin_file_date
+                    AND {saved}.isin_file_date >= {ex_date}
+            END
+        )
+    """
+
+
+_LISTED_AGAIN_BETTER_ISIN = _better_isin("excluded", "dividend_announcements")
+_UNDATED_BETTER_ISIN = _better_isin("undated", "dated")
 _SAME_BUT_DATED = """
     dated.symbol = undated.symbol AND dated.raw_purpose = undated.raw_purpose
     AND dated.record_date = undated.record_date AND dated.ex_date IS NOT NULL
@@ -126,8 +135,9 @@ def store_dividend_rows(
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (symbol, raw_purpose, COALESCE(ex_date, 'record ' || record_date))
                 DO UPDATE SET
-                    isin = CASE WHEN {_BETTER_ISIN} THEN excluded.isin ELSE isin END,
-                    isin_file_date = CASE WHEN {_BETTER_ISIN}
+                    isin = CASE WHEN {_LISTED_AGAIN_BETTER_ISIN}
+                        THEN excluded.isin ELSE isin END,
+                    isin_file_date = CASE WHEN {_LISTED_AGAIN_BETTER_ISIN}
                         THEN excluded.isin_file_date ELSE isin_file_date END,
                     record_date = CASE WHEN excluded.last_file_date >= last_file_date
                         THEN COALESCE(excluded.record_date, record_date)
@@ -154,8 +164,9 @@ def store_dividend_rows(
             UPDATE dividend_announcements AS dated SET
                 first_file_date = min(dated.first_file_date, undated.first_file_date),
                 last_file_date = max(dated.last_file_date, undated.last_file_date),
-                isin = COALESCE(dated.isin, undated.isin),
-                isin_file_date = COALESCE(dated.isin_file_date, undated.isin_file_date)
+                isin = CASE WHEN {_UNDATED_BETTER_ISIN} THEN undated.isin ELSE dated.isin END,
+                isin_file_date = CASE WHEN {_UNDATED_BETTER_ISIN}
+                    THEN undated.isin_file_date ELSE dated.isin_file_date END
             FROM dividend_announcements AS undated WHERE {_SAME_BUT_DATED}
             """
         )

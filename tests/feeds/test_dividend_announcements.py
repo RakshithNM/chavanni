@@ -201,16 +201,19 @@ def test_ex_date_given_for_one_series_only_is_kept(conn: sqlite3.Connection) -> 
     assert _saved(conn, "ex_date") == [("2026-12-04",)]
 
 
+@pytest.mark.parametrize("undated_days", [(), (1,), (2,), (1, 2)])
 @pytest.mark.parametrize("order", list(itertools.permutations((1, 2, 4))))
 def test_isin_is_the_one_held_before_the_ex_date(
-    conn: sqlite3.Connection, order: tuple[int, ...]
+    conn: sqlite3.Connection, order: tuple[int, ...], undated_days: tuple[int, ...]
 ) -> None:
-    """The ISIN changed on 2 December and again on the ex-date, in whichever order files are read."""
+    """The ISIN changed on 2 December and again on the ex-date, in whichever order files are read.
+
+    The files of `undated_days` give only the record date, so their row is merged into the dated one.
+    """
     isins = {1: "INE111A01011", 2: "INE111A01029", 4: "INE111A01037"}
     for day in order:
-        _read(
-            conn, day, "EQ,ACME,2026-12-04,2026-12-04,DIV - RS 3 PER SH", isins=(isins[day],)
-        )
+        ex_date = "-" if day in undated_days else "2026-12-04"
+        _read(conn, day, f"EQ,ACME,2026-12-04,{ex_date},DIV - RS 3 PER SH", isins=(isins[day],))
     assert _saved(conn, "isin, isin_file_date") == [("INE111A01029", "2026-12-02")]
 
 
@@ -241,10 +244,24 @@ def test_a_dividend_with_a_bonus_is_in_both_lists(conn: sqlite3.Connection) -> N
     assert tuple(action) == ("ACME", "bonus")
 
 
-def _nse(files: dict[int, bytes]) -> httpx.Client:
-    """NSE with a daily file for these days of December 2026, and no price files."""
+def _price_zip(day: int, isin: str) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(
+            "BhavCopy_NSE_CM.csv",
+            "TradDt,TckrSymb,SctySrs,ISIN,ClsPric,PrvsClsgPric\n"
+            f"2026-12-{day:02d},ACME,EQ,{isin},100,100\n",
+        )
+    return buf.getvalue()
+
+
+def _nse(files: dict[int, bytes], *, acme_isins: dict[int, str] | None = None) -> httpx.Client:
+    """NSE with a daily file for these days of December 2026, and price files only for `acme_isins`."""
 
     def answer(request: httpx.Request) -> httpx.Response:
+        for day, isin in (acme_isins or {}).items():
+            if f"BhavCopy_NSE_CM_0_0_0_202612{day:02d}" in str(request.url):
+                return httpx.Response(200, content=_price_zip(day, isin))
         for day, content in files.items():
             if f"/PR{day:02d}1226.zip" in str(request.url):
                 return httpx.Response(200, content=content)
@@ -274,6 +291,19 @@ def test_sync_reads_dividends_of_days_a_backfill_covered(conn: sqlite3.Connectio
     sync_nse_corporate_actions(conn, client, as_of=date(2026, 12, 4), gap_fill_days=3)
     assert _saved(conn, "symbol, first_file_date") == [("ACME", "2026-12-02")]
     assert _files_read(conn) == [1, 2, 3, 4]
+
+
+def test_sync_fills_in_the_isin_once_the_price_file_can_be_read(conn: sqlite3.Connection) -> None:
+    dividend = _pr_zip("EQ,ACME,2026-12-02,2026-12-02,DIV - RS 3 PER SH")
+    other = _pr_zip("EQ,BETA,2026-12-02,2026-12-02,AGM")
+    sync_nse_corporate_actions(conn, _nse({1: dividend}), as_of=date(2026, 12, 1), gap_fill_days=0)
+    assert _saved(conn, "isin") == [(None,)]
+    assert _files_read(conn) == [1]
+
+    isin = "INE111A01011"
+    client = _nse({1: dividend, 2: other}, acme_isins={1: isin, 2: isin})
+    sync_nse_corporate_actions(conn, client, as_of=date(2026, 12, 2), gap_fill_days=1)
+    assert _saved(conn, "isin, isin_file_date") == [(isin, "2026-12-01")]
 
 
 def test_coverage_starts_after_days_read_without_dividends(conn: sqlite3.Connection) -> None:
