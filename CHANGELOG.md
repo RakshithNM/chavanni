@@ -39,6 +39,8 @@ Notable, user-readable changes for each Chavanni release, newest first. Each ver
 - **Foreign dividends:** the **Tax date** you're adding is no longer cut off, on a phone or in the side panel on a wider screen (#452).
 - **Corporate actions:** the preview of a split or bonus no longer shows notes about unrelated mergers, or another person's account in one person's view, by [AjanRaj](https://github.com/ajanraj) (#512).
 
+Other contributors: [Tejesh](https://github.com/tejavision) (#515)
+
 ## [0.7.0] - 2026-12-27
 
 ### Added
