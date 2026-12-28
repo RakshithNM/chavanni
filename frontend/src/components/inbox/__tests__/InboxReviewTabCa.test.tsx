@@ -271,6 +271,7 @@ describe("Corporate actions UI surfaces", () => {
               quality: { state: "exact", badge: null, reasons: [], summary: "", actions: [] },
               unmatched_sales: [],
             },
+            corporate_actions: [],
             pending_bonus: [],
             reconcile_corporate_action_hint: hint,
           } as never
